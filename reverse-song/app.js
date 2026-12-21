@@ -1,6 +1,6 @@
 'use strict';
 
-const MAX_SECONDS = 20;
+const MAX_SECONDS = 60;
 
 const $ = (id) => document.getElementById(id);
 
@@ -75,8 +75,8 @@ async function toggleRecording(button, clock, onTake) {
   hideError();
 
   let stream;
+  const ctx = getCtx();
   try {
-    getCtx();
     setAudioSession('play-and-record');
     stream = await navigator.mediaDevices.getUserMedia({
       // Voice processing smears singing; nothing plays while we record, so no echo to cancel.
@@ -91,15 +91,51 @@ async function toggleRecording(button, clock, onTake) {
   const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
   const chunks = [];
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+
+  // Raw samples are tapped alongside MediaRecorder: Safari can hand back a
+  // compressed file that decodes to only its first seconds.
+  const pcm = [];
+  let pcmLength = 0;
+  let tap = null;
+  try {
+    const mic = ctx.createMediaStreamSource(stream);
+    const mute = ctx.createGain();
+    mute.gain.value = 0; // the tap only runs while connected to the output
+    tap = ctx.createScriptProcessor(4096, 1, 1);
+    tap.onaudioprocess = (e) => {
+      const block = new Float32Array(e.inputBuffer.getChannelData(0));
+      pcm.push(block);
+      pcmLength += block.length;
+    };
+    mic.connect(tap);
+    tap.connect(mute);
+    mute.connect(ctx.destination);
+    tap.release = () => { tap.onaudioprocess = null; mic.disconnect(); tap.disconnect(); mute.disconnect(); };
+  } catch (err) {
+    tap = null;
+  }
+
   rec.onstop = async () => {
+    const elapsed = (Date.now() - startedAt) / 1000;
+    if (tap) tap.release();
     stream.getTracks().forEach((t) => t.stop());
     setAudioSession('playback');
     clearInterval(clockTimer);
     recording = null;
     button.classList.remove('recording');
     try {
-      const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : 'audio/webm' });
-      const take = tidy(await decode(await blob.arrayBuffer()));
+      let raw;
+      if (pcmLength / ctx.sampleRate >= elapsed * 0.9 - 0.3) {
+        const samples = new Float32Array(pcmLength);
+        let offset = 0;
+        for (const block of pcm) { samples.set(block, offset); offset += block.length; }
+        raw = bufferFrom(samples, ctx.sampleRate);
+      } else {
+        // The tap did not run (audio context stalled): fall back to the compressed file.
+        const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : 'audio/webm' });
+        raw = await decode(await blob.arrayBuffer());
+      }
+      const take = tidy(raw);
       if (take.duration < 0.4) throw new Error('take too short');
       onTake(take);
     } catch (err) {
