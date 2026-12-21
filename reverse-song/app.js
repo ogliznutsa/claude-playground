@@ -1,8 +1,9 @@
 'use strict';
 
 const MAX_SECONDS = 60;
-const CHUNK_SECONDS = 4;
-const MIN_TAIL_SECONDS = 2;
+const CHUNK_CHOICES = [3, 4];
+const MIN_TAIL_SECONDS = 1.5;
+const CHUNK_KEY = 'reverse-song.chunk-seconds';
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,6 +17,8 @@ const takes = { original: null, originalRev: null, imitation: null, final: null 
 
 // The flipped line cut into short pieces: { rev, mine, canvas, mineCanvas }.
 let chunks = [];
+let chunkSeconds = 4;
+let currentStep = 1;
 
 // ---------- audio helpers ----------
 
@@ -64,10 +67,10 @@ function reversed(buffer) {
   return bufferFrom(buffer.getChannelData(0).slice().reverse(), buffer.sampleRate);
 }
 
-// Pieces of CHUNK_SECONDS; a tail shorter than MIN_TAIL_SECONDS joins the piece before it.
+// Pieces of chunkSeconds; a tail shorter than MIN_TAIL_SECONDS joins the piece before it.
 function splitIntoChunks(buffer) {
   const data = buffer.getChannelData(0);
-  const size = Math.round(CHUNK_SECONDS * buffer.sampleRate);
+  const size = Math.round(chunkSeconds * buffer.sampleRate);
   const minTail = Math.round(MIN_TAIL_SECONDS * buffer.sampleRate);
   const parts = [];
   for (let from = 0; from < data.length;) {
@@ -292,6 +295,7 @@ function drawWave(canvas, buffer, progress = 0) {
 // ---------- flow ----------
 
 function showStep(n) {
+  currentStep = n;
   stopPlayback();
   hideError();
   for (let i = 1; i <= 3; i++) {
@@ -385,6 +389,22 @@ function showError(text) {
   $('error').hidden = false;
 }
 function hideError() { $('error').hidden = true; }
+
+// Piece length: remembered between visits; changing it re-cuts the flipped line.
+function setChunkSeconds(sec, save) {
+  if (!CHUNK_CHOICES.includes(sec)) return;
+  const changed = sec !== chunkSeconds;
+  chunkSeconds = sec;
+  $('chunkLen').textContent = sec;
+  document.querySelectorAll('.seg').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.sec) === sec)));
+  if (save) { try { localStorage.setItem(CHUNK_KEY, String(sec)); } catch (err) { /* storage unavailable */ } }
+  if (changed && takes.originalRev && currentStep >= 2 && !recording) {
+    resetStep2();
+    showStep(2);
+  }
+}
+document.querySelectorAll('.seg').forEach((b) => b.addEventListener('click', () => setChunkSeconds(Number(b.dataset.sec), true)));
+try { setChunkSeconds(Number(localStorage.getItem(CHUNK_KEY)), false); } catch (err) { /* storage unavailable */ }
 
 // Step 1: the singer records the line.
 $('rec1').addEventListener('click', () => toggleRecording($('rec1'), $('clock1'), (take) => {
