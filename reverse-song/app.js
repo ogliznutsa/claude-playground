@@ -1,6 +1,8 @@
 'use strict';
 
 const MAX_SECONDS = 60;
+const CHUNK_SECONDS = 5;
+const MIN_TAIL_SECONDS = 2;
 
 const $ = (id) => document.getElementById(id);
 
@@ -11,6 +13,9 @@ let clockTimer = null;
 
 // All takes are mono AudioBuffers.
 const takes = { original: null, originalRev: null, imitation: null, final: null };
+
+// The flipped line cut into short pieces: { rev, mine, canvas, mineCanvas }.
+let chunks = [];
 
 // ---------- audio helpers ----------
 
@@ -57,6 +62,29 @@ function tidy(buffer) {
 
 function reversed(buffer) {
   return bufferFrom(buffer.getChannelData(0).slice().reverse(), buffer.sampleRate);
+}
+
+// Pieces of CHUNK_SECONDS; a tail shorter than MIN_TAIL_SECONDS joins the piece before it.
+function splitIntoChunks(buffer) {
+  const data = buffer.getChannelData(0);
+  const size = Math.round(CHUNK_SECONDS * buffer.sampleRate);
+  const minTail = Math.round(MIN_TAIL_SECONDS * buffer.sampleRate);
+  const parts = [];
+  for (let from = 0; from < data.length;) {
+    let to = Math.min(data.length, from + size);
+    if (data.length - to < minTail) to = data.length;
+    parts.push(bufferFrom(data.slice(from, to), buffer.sampleRate));
+    from = to;
+  }
+  return parts;
+}
+
+function joined(buffers) {
+  const total = buffers.reduce((sum, b) => sum + b.length, 0);
+  const samples = new Float32Array(total);
+  let offset = 0;
+  for (const b of buffers) { samples.set(b.getChannelData(0), offset); offset += b.length; }
+  return bufferFrom(samples, buffers[0].sampleRate);
 }
 
 function pickMimeType() {
@@ -272,17 +300,84 @@ function showStep(n) {
     chip.classList.toggle('now', i === n);
     chip.classList.toggle('done', i < n);
   }
-  if (n === 2) drawWave($('waveRev'), takes.originalRev);
+  if (n === 2) { drawWave($('waveRev'), takes.originalRev); drawChunks(); drawWave($('wave2'), takes.imitation); }
   if (n === 3) drawWave($('waveFinal'), takes.final);
   window.scrollTo({ top: 0 });
 }
 
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+// Rebuilds the piece list from the flipped line and forgets earlier imitations.
 function resetStep2() {
   takes.imitation = null;
   takes.final = null;
-  $('wave2').hidden = true;
-  $('actions2').hidden = true;
-  $('clock2').textContent = '00:00';
+  $('glued').hidden = true;
+  const list = $('chunks');
+  list.textContent = '';
+  chunks = [];
+  if (!takes.originalRev) return;
+
+  let from = 0;
+  splitIntoChunks(takes.originalRev).forEach((rev, i, all) => {
+    const chunk = { rev, mine: null, canvas: el('canvas', 'wave'), mineCanvas: el('canvas', 'wave') };
+    const item = el('li', 'chunk');
+    const head = el('div', 'chunk-head', all.length > 1 ? 'Кусочек ' + (i + 1) + ' из ' + all.length : 'Вся запись');
+    head.append(el('small', '', formatClock(from) + '–' + formatClock(from + rev.duration)));
+    from += rev.duration;
+
+    const listenRow = el('div', 'chunk-row');
+    const listen = el('button', 'btn', '▶ Слушать');
+    listen.type = 'button';
+    listenRow.append(listen);
+
+    const recRow = el('div', 'chunk-row');
+    const rec = el('button', 'rec-btn rec-small');
+    rec.type = 'button';
+    rec.setAttribute('aria-label', 'Записать кусочек ' + (i + 1) + ': начать или остановить');
+    rec.append(el('i'));
+    const clock = el('span', 'clock', '00:00');
+    const mine = el('button', 'btn', '▶ Моя запись');
+    mine.type = 'button';
+    mine.hidden = true;
+    chunk.mineCanvas.hidden = true;
+    recRow.append(rec, clock, mine);
+
+    listen.addEventListener('click', () => play(chunk.rev, chunk.canvas, listen));
+    mine.addEventListener('click', () => play(chunk.mine, chunk.mineCanvas, mine));
+    rec.addEventListener('click', () => toggleRecording(rec, clock, (take) => {
+      chunk.mine = take;
+      mine.hidden = false;
+      chunk.mineCanvas.hidden = false;
+      item.classList.add('done');
+      drawWave(chunk.mineCanvas, take);
+      glueChunks();
+    }));
+
+    item.append(head, chunk.canvas, listenRow, recRow, chunk.mineCanvas);
+    list.append(item);
+    chunks.push(chunk);
+  });
+}
+
+// Once every piece has an imitation, they become one long take.
+function glueChunks() {
+  if (!chunks.length || chunks.some((c) => !c.mine)) return;
+  takes.imitation = joined(chunks.map((c) => c.mine));
+  takes.final = reversed(takes.imitation);
+  $('glued').hidden = false;
+  drawWave($('wave2'), takes.imitation);
+}
+
+function drawChunks() {
+  for (const c of chunks) {
+    drawWave(c.canvas, c.rev);
+    drawWave(c.mineCanvas, c.mine);
+  }
 }
 
 function showError(text) {
@@ -304,13 +399,6 @@ $('next1').addEventListener('click', () => { resetStep2(); showStep(2); });
 
 // Step 2: listen to the flipped line, then imitate it.
 $('playRev').addEventListener('click', () => play(takes.originalRev, $('waveRev'), $('playRev')));
-$('rec2').addEventListener('click', () => toggleRecording($('rec2'), $('clock2'), (take) => {
-  takes.imitation = take;
-  takes.final = reversed(take);
-  $('wave2').hidden = false;
-  $('actions2').hidden = false;
-  drawWave($('wave2'), take);
-}));
 $('play2').addEventListener('click', () => play(takes.imitation, $('wave2'), $('play2')));
 $('next2').addEventListener('click', () => showStep(3));
 
@@ -333,6 +421,7 @@ window.addEventListener('resize', () => {
   drawWave($('wave2'), takes.imitation);
   drawWave($('waveRev'), takes.originalRev);
   drawWave($('waveFinal'), takes.final);
+  drawChunks();
 });
 
 showStep(1);

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600&family=Unbounded:wght@600;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <main class="game">
@@ -37,20 +37,20 @@
     </section>
 
     <section class="panel" id="step2" hidden>
-      <h2>Послушай наоборот и повтори</h2>
-      <p class="tip">Слушай сколько хочешь раз, потом запиши, как слышишь. Смысла там нет, просто копируй звуки.</p>
+      <h2>Послушай наоборот и повтори по кусочкам</h2>
+      <p class="tip">Запись разрезана на кусочки секунд по пять. Послушай кусочек, запиши, как слышишь, и берись за следующий. Смысла там нет, просто копируй звуки.</p>
       <canvas class="wave" id="waveRev"></canvas>
       <div class="actions">
-        <button class="btn" id="playRev">▶ Наоборот</button>
+        <button class="btn" id="playRev">▶ Всё наоборот целиком</button>
       </div>
-      <div class="rec">
-        <button class="rec-btn" id="rec2" aria-label="Начать или остановить запись"><i></i></button>
-        <span class="clock" id="clock2">00:00</span>
-      </div>
-      <canvas class="wave" id="wave2" hidden></canvas>
-      <div class="actions" id="actions2" hidden>
-        <button class="btn" id="play2">▶ Послушать себя</button>
-        <button class="btn btn-go" id="next2">Развернуть обратно →</button>
+      <ol class="chunks" id="chunks"></ol>
+      <div class="glued" id="glued" hidden>
+        <h3>Все кусочки склеены</h3>
+        <canvas class="wave" id="wave2"></canvas>
+        <div class="actions">
+          <button class="btn" id="play2">▶ Послушать склейку</button>
+          <button class="btn btn-go" id="next2">Развернуть обратно →</button>
+        </div>
       </div>
     </section>
 
@@ -71,6 +71,6 @@
     <p class="error" id="error" role="alert" hidden></p>
   </main>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
