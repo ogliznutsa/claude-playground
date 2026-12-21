@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 
 let audioCtx = null;
 let recording = null; // { rec } while the microphone is live
-let playing = null;   // { source, raf, button, canvas }
+let playing = null;   // { buffer, raf, button, canvas }
 let clockTimer = null;
 
 // All takes are mono AudioBuffers.
@@ -77,6 +77,7 @@ async function toggleRecording(button, clock, onTake) {
   let stream;
   try {
     getCtx();
+    setAudioSession('play-and-record');
     stream = await navigator.mediaDevices.getUserMedia({
       // Voice processing smears singing; nothing plays while we record, so no echo to cancel.
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false },
@@ -92,6 +93,7 @@ async function toggleRecording(button, clock, onTake) {
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   rec.onstop = async () => {
     stream.getTracks().forEach((t) => t.stop());
+    setAudioSession('playback');
     clearInterval(clockTimer);
     recording = null;
     button.classList.remove('recording');
@@ -124,39 +126,75 @@ function formatClock(sec) {
 
 // ---------- playback ----------
 
+// Playback goes through a media element, not Web Audio: on iPhone Web Audio is
+// muted by the silent switch and its context stalls after the microphone was used.
+const player = new Audio();
+const wavUrls = new WeakMap();
+
+function wavUrl(buffer) {
+  if (wavUrls.has(buffer)) return wavUrls.get(buffer);
+  const samples = buffer.getChannelData(0);
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (offset, str) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);  // PCM
+  view.setUint16(22, 1, true);  // mono
+  view.setUint32(24, buffer.sampleRate, true);
+  view.setUint32(28, buffer.sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  const url = URL.createObjectURL(new Blob([view], { type: 'audio/wav' }));
+  wavUrls.set(buffer, url);
+  return url;
+}
+
+// iOS keeps the quiet earpiece route after recording unless the session is switched back.
+function setAudioSession(type) {
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (err) { /* not supported */ }
+}
+
 function play(buffer, canvas, button) {
   const wasThisButton = playing && playing.button === button;
   stopPlayback();
   if (wasThisButton || !buffer) return; // second press on the same button = stop
 
-  const ctx = getCtx();
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.connect(ctx.destination);
-
-  const startedAt = ctx.currentTime;
-  const state = { source, button, canvas, raf: 0 };
+  const state = { buffer, button, canvas, raf: 0 };
   const tick = () => {
-    drawWave(canvas, buffer, Math.min(1, (ctx.currentTime - startedAt) / buffer.duration));
+    drawWave(canvas, buffer, Math.min(1, player.currentTime / buffer.duration));
     state.raf = requestAnimationFrame(tick);
   };
-  source.onended = () => { if (playing === state) stopPlayback(); };
 
   playing = state;
   button.classList.add('playing');
-  source.start();
+  setAudioSession('playback');
+  player.src = wavUrl(buffer);
+  player.onended = () => { if (playing === state) stopPlayback(); };
+  player.play().catch(() => {
+    if (playing !== state) return; // interrupted by our own stop
+    stopPlayback();
+    showError('Не получилось проиграть запись. Нажми на кнопку ещё раз.');
+  });
   tick();
 }
 
 function stopPlayback() {
   if (!playing) return;
-  const { source, raf, button, canvas } = playing;
+  const { buffer, raf, button, canvas } = playing;
   playing = null;
   cancelAnimationFrame(raf);
-  source.onended = null;
-  try { source.stop(); } catch (err) { /* already stopped */ }
+  player.onended = null;
+  player.pause();
   button.classList.remove('playing');
-  drawWave(canvas, source.buffer, 0);
+  drawWave(canvas, buffer, 0);
 }
 
 // ---------- waveform ----------
