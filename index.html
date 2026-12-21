@@ -26,9 +26,6 @@
       padding: 48px 16px;
     }
     .wrap { width: 100%; max-width: 760px; }
-    header { text-align: center; margin-bottom: 36px; }
-    h1 { font-size: 34px; margin: 0; letter-spacing: -0.02em; }
-    .subtitle { color: var(--muted); margin-top: 8px; }
     .cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -52,17 +49,10 @@
     .card__emoji { font-size: 44px; display: block; margin-bottom: 14px; }
     .card__title { font-size: 21px; font-weight: 600; margin: 0 0 6px; }
     .card__desc { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0; }
-    footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 36px; }
-    footer a { color: var(--accent); }
   </style>
 </head>
 <body>
   <main class="wrap">
-    <header>
-      <h1>🛝 Claude Playground</h1>
-      <p class="subtitle">Маленькие проекты, собранные с Claude Code</p>
-    </header>
-
     <div class="cards">
       <a class="card" href="./tic-tac-toe/">
         <span class="card__emoji">⭕️❌</span>
@@ -82,10 +72,6 @@
         <p class="card__desc">Спой строчку, повтори её задом наперёд и попробуй угадать песню.</p>
       </a>
     </div>
-
-    <footer>
-      Исходники: <a href="https://github.com/ogliznutsa/claude-playground">github.com/ogliznutsa/claude-playground</a>
-    </footer>
   </main>
 </body>
 </html>
