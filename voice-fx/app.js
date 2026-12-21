@@ -79,7 +79,8 @@ async function startRecording() {
   try {
     // AudioContext нужно создать/возобновить после жеста пользователя
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    // Not awaited: Safari refuses the microphone once the click's user activation has lapsed.
+    if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
 
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -105,9 +106,23 @@ async function startRecording() {
     startTimer();
   } catch (err) {
     console.error(err);
-    showError('Не удалось получить доступ к микрофону. Разреши доступ в браузере и попробуй снова.');
+    showError(micErrorText(err));
     setRecordingUI(false);
   }
+}
+
+function micErrorText(err) {
+  const name = (err && err.name) || 'Error';
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Браузер не дал доступ к микрофону. Разреши его для этого сайта в настройках браузера и попробуй снова.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return 'Микрофон не найден. Подключи его и попробуй снова.';
+  }
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return 'Микрофон занят другим приложением или недоступен. Закрой его там и попробуй снова.';
+  }
+  return 'Не удалось начать запись (' + name + '). Попробуй ещё раз.';
 }
 
 function stopRecording() {
