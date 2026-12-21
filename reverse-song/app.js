@@ -1,7 +1,6 @@
 'use strict';
 
 const MAX_SECONDS = 20;
-const SLOW_RATE = 0.7;
 
 const $ = (id) => document.getElementById(id);
 
@@ -125,7 +124,7 @@ function formatClock(sec) {
 
 // ---------- playback ----------
 
-function play(buffer, canvas, button, rate = 1) {
+function play(buffer, canvas, button) {
   const wasThisButton = playing && playing.button === button;
   stopPlayback();
   if (wasThisButton || !buffer) return; // second press on the same button = stop
@@ -133,14 +132,12 @@ function play(buffer, canvas, button, rate = 1) {
   const ctx = getCtx();
   const source = ctx.createBufferSource();
   source.buffer = buffer;
-  source.playbackRate.value = rate;
   source.connect(ctx.destination);
 
   const startedAt = ctx.currentTime;
-  const duration = buffer.duration / rate;
   const state = { source, button, canvas, raf: 0 };
   const tick = () => {
-    drawWave(canvas, buffer, Math.min(1, (ctx.currentTime - startedAt) / duration));
+    drawWave(canvas, buffer, Math.min(1, (ctx.currentTime - startedAt) / buffer.duration));
     state.raf = requestAnimationFrame(tick);
   };
   source.onended = () => { if (playing === state) stopPlayback(); };
@@ -233,7 +230,6 @@ $('next1').addEventListener('click', () => { resetStep2(); showStep(2); });
 
 // Step 2: listen to the flipped line, then imitate it.
 $('playRev').addEventListener('click', () => play(takes.originalRev, $('waveRev'), $('playRev')));
-$('playRevSlow').addEventListener('click', () => play(takes.originalRev, $('waveRev'), $('playRevSlow'), SLOW_RATE));
 $('rec2').addEventListener('click', () => toggleRecording($('rec2'), $('clock2'), (take) => {
   takes.imitation = take;
   takes.final = reversed(take);
