@@ -1,7 +1,7 @@
 'use strict';
 
 const MAX_SECONDS = 60;
-const CHUNK_SECONDS = 5;
+const CHUNK_SECONDS = 4;
 const MIN_TAIL_SECONDS = 2;
 
 const $ = (id) => document.getElementById(id);
