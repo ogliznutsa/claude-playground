@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Песня наоборот</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600&family=Unbounded:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="game">
+    <header class="masthead">
+      <h1>Песня <span class="flip" aria-hidden="true">наоборот</span><span class="sr">наоборот</span></h1>
+      <p>Спой, послушай задом наперёд, повтори эту абракадабру. Потом развернём её обратно: получится угадать песню?</p>
+    </header>
+
+    <ol class="steps" aria-label="Шаги игры">
+      <li data-step="1"><b>1</b> Спой</li>
+      <li data-step="2"><b>2</b> Повтори</li>
+      <li data-step="3"><b>3</b> Угадай</li>
+    </ol>
+
+    <section class="panel" id="step1">
+      <h2>Спой строчку из песни</h2>
+      <p class="tip">Кто будет угадывать, закрывает уши. Хватит 5–10 секунд.</p>
+      <div class="rec">
+        <button class="rec-btn" id="rec1" aria-label="Начать или остановить запись"><i></i></button>
+        <span class="clock" id="clock1">00:00</span>
+      </div>
+      <canvas class="wave" id="wave1" hidden></canvas>
+      <div class="actions" id="actions1" hidden>
+        <button class="btn" id="play1">▶ Послушать себя</button>
+        <button class="btn btn-go" id="next1">Развернуть →</button>
+      </div>
+    </section>
+
+    <section class="panel" id="step2" hidden>
+      <h2>Послушай наоборот и повтори</h2>
+      <p class="tip">Слушай сколько хочешь раз, потом запиши, как слышишь. Смысла там нет, просто копируй звуки.</p>
+      <canvas class="wave" id="waveRev"></canvas>
+      <div class="actions">
+        <button class="btn" id="playRev">▶ Наоборот</button>
+        <button class="btn" id="playRevSlow">🐢 Помедленнее</button>
+      </div>
+      <div class="rec">
+        <button class="rec-btn" id="rec2" aria-label="Начать или остановить запись"><i></i></button>
+        <span class="clock" id="clock2">00:00</span>
+      </div>
+      <canvas class="wave" id="wave2" hidden></canvas>
+      <div class="actions" id="actions2" hidden>
+        <button class="btn" id="play2">▶ Послушать себя</button>
+        <button class="btn btn-go" id="next2">Развернуть обратно →</button>
+      </div>
+    </section>
+
+    <section class="panel" id="step3" hidden>
+      <h2>Что это за песня?</h2>
+      <p class="tip">Это твоя абракадабра, перевёрнутая обратно.</p>
+      <canvas class="wave" id="waveFinal"></canvas>
+      <div class="actions">
+        <button class="btn btn-go" id="playFinal">▶ Что получилось</button>
+        <button class="btn" id="reveal">🎤 Открыть оригинал</button>
+      </div>
+      <div class="actions">
+        <button class="btn btn-quiet" id="retry">Повторить ещё раз</button>
+        <button class="btn btn-quiet" id="restart">Новая песня</button>
+      </div>
+    </section>
+
+    <p class="error" id="error" role="alert" hidden></p>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
