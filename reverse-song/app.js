@@ -1,8 +1,8 @@
 'use strict';
 
 const MAX_SECONDS = 60;
-const CHUNK_CHOICES = [3, 4];
-const MIN_TAIL_SECONDS = 1.5;
+const CHUNK_CHOICES = [2, 3];
+const MIN_TAIL_SECONDS = 1;
 const CHUNK_KEY = 'reverse-song.chunk-seconds';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +17,7 @@ const takes = { original: null, originalRev: null, imitation: null, final: null 
 
 // The flipped line cut into short pieces: { rev, mine, canvas, mineCanvas }.
 let chunks = [];
-let chunkSeconds = 4;
+let chunkSeconds = 3;
 let currentStep = 1;
 
 // ---------- audio helpers ----------
@@ -99,13 +99,25 @@ function pickMimeType() {
 
 async function toggleRecording(button, clock, onTake) {
   if (recording) {
-    recording.rec.stop();
+    if (recording.rec && recording.rec.state === 'recording') recording.rec.stop();
     return;
   }
   stopPlayback();
   hideError();
+  // Claimed before the permission prompt, so a second press cannot start another take.
+  recording = { rec: null };
+  lockControls(button);
 
-  let stream;
+  let stream = null;
+  let tap = null;
+  const abort = (message) => {
+    if (tap) tap.release();
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    setAudioSession('playback');
+    recording = null;
+    lockControls(null);
+    showError(message);
+  };
   const ctx = getCtx();
   try {
     setAudioSession('play-and-record');
@@ -114,12 +126,18 @@ async function toggleRecording(button, clock, onTake) {
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false },
     });
   } catch (err) {
-    showError('Нет доступа к микрофону. Разреши его в браузере и нажми на кнопку ещё раз.');
+    abort('Нет доступа к микрофону. Разреши его в браузере и нажми на кнопку ещё раз.');
     return;
   }
 
-  const mimeType = pickMimeType();
-  const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  let rec;
+  try {
+    const mimeType = pickMimeType();
+    rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  } catch (err) {
+    abort('Этот браузер не умеет записывать звук. Попробуй другой.');
+    return;
+  }
   const chunks = [];
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
 
@@ -127,7 +145,6 @@ async function toggleRecording(button, clock, onTake) {
   // compressed file that decodes to only its first seconds.
   const pcm = [];
   let pcmLength = 0;
-  let tap = null;
   try {
     const mic = ctx.createMediaStreamSource(stream);
     const mute = ctx.createGain();
@@ -153,6 +170,7 @@ async function toggleRecording(button, clock, onTake) {
     setAudioSession('playback');
     clearInterval(clockTimer);
     recording = null;
+    lockControls(null);
     button.classList.remove('recording');
     try {
       let raw;
@@ -174,8 +192,13 @@ async function toggleRecording(button, clock, onTake) {
     }
   };
 
-  recording = { rec };
-  rec.start();
+  try {
+    rec.start();
+  } catch (err) {
+    abort('Запись не началась. Нажми на кнопку ещё раз.');
+    return;
+  }
+  recording.rec = rec;
   button.classList.add('recording');
   const startedAt = Date.now();
   clock.textContent = '00:00';
@@ -184,6 +207,12 @@ async function toggleRecording(button, clock, onTake) {
     clock.textContent = formatClock(sec);
     if (sec >= MAX_SECONDS && rec.state === 'recording') rec.stop();
   }, 200);
+}
+
+// While the microphone is live only its own button works: a take must not be
+// re-cut, played over or left behind on another step.
+function lockControls(except) {
+  document.querySelectorAll('button').forEach((b) => { b.disabled = Boolean(except) && b !== except; });
 }
 
 function formatClock(sec) {
@@ -222,6 +251,15 @@ function wavUrl(buffer) {
   const url = URL.createObjectURL(new Blob([view], { type: 'audio/wav' }));
   wavUrls.set(buffer, url);
   return url;
+}
+
+// Frees the WAV copies of takes that are being thrown away.
+function forget(...buffers) {
+  for (const b of buffers) {
+    if (!b || !wavUrls.has(b)) continue;
+    URL.revokeObjectURL(wavUrls.get(b));
+    wavUrls.delete(b);
+  }
 }
 
 // iOS keeps the quiet earpiece route after recording unless the session is switched back.
@@ -318,6 +356,8 @@ function el(tag, className, text) {
 
 // Rebuilds the piece list from the flipped line and forgets earlier imitations.
 function resetStep2() {
+  stopPlayback();
+  forget(takes.imitation, takes.final, ...chunks.flatMap((c) => [c.rev, c.mine]));
   takes.imitation = null;
   takes.final = null;
   $('glued').hidden = true;
@@ -354,6 +394,7 @@ function resetStep2() {
     listen.addEventListener('click', () => play(chunk.rev, chunk.canvas, listen));
     mine.addEventListener('click', () => play(chunk.mine, chunk.mineCanvas, mine));
     rec.addEventListener('click', () => toggleRecording(rec, clock, (take) => {
+      forget(chunk.mine);
       chunk.mine = take;
       mine.hidden = false;
       chunk.mineCanvas.hidden = false;
@@ -371,6 +412,7 @@ function resetStep2() {
 // Once every piece has an imitation, they become one long take.
 function glueChunks() {
   if (!chunks.length || chunks.some((c) => !c.mine)) return;
+  forget(takes.imitation, takes.final);
   takes.imitation = joined(chunks.map((c) => c.mine));
   takes.final = reversed(takes.imitation);
   $('glued').hidden = false;
@@ -408,6 +450,7 @@ try { setChunkSeconds(Number(localStorage.getItem(CHUNK_KEY)), false); } catch (
 
 // Step 1: the singer records the line.
 $('rec1').addEventListener('click', () => toggleRecording($('rec1'), $('clock1'), (take) => {
+  forget(takes.original, takes.originalRev);
   takes.original = take;
   takes.originalRev = reversed(take);
   $('wave1').hidden = false;
@@ -427,6 +470,7 @@ $('playFinal').addEventListener('click', () => play(takes.final, $('waveFinal'),
 $('reveal').addEventListener('click', () => play(takes.original, $('waveFinal'), $('reveal')));
 $('retry').addEventListener('click', () => { resetStep2(); showStep(2); });
 $('restart').addEventListener('click', () => {
+  forget(takes.original, takes.originalRev);
   takes.original = takes.originalRev = null;
   $('wave1').hidden = true;
   $('actions1').hidden = true;
